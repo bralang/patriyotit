@@ -31,7 +31,13 @@ Requires a `.env.local` with:
 ```
 NEXT_PUBLIC_SUPABASE_URL=...
 NEXT_PUBLIC_SUPABASE_ANON_KEY=...
+SUPABASE_SERVICE_ROLE_KEY=...   # server-only: invite-worker, update-worker-email, keep-alive
+CRON_SECRET=...                 # optional: Vercel sends it as a Bearer token to /api/keep-alive
 ```
+
+**Keep-alive:** `vercel.json` schedules a Vercel cron (Mon + Thu, 06:00 UTC) to `GET /api/keep-alive`, which runs one count query on `projects` so the Supabase project never pauses for inactivity. The path is excluded from the auth redirect in `proxy.ts`.
+
+**Worker login emails:** in Settings → עובדות each worker's login email is editable. `POST /api/update-worker-email` changes the Auth user's email in place (same password and `user_id`) or, for an unlinked worker, sets the row's email and sends an invite.
 
 ## Architecture
 

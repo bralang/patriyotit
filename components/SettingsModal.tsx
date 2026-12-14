@@ -4,6 +4,16 @@ import type { Status, ProjectType, Worker, Package } from '@/lib/types';
 import { useApp } from '@/context/AppContext';
 import { saveSettings, updateWorkerNames, deleteWorker } from '@/lib/settings';
 
+// Team mailboxes — matched to a worker by her name (first match wins)
+const TEAM_EMAILS: { name: string; email: string }[] = [
+  { name: 'חיה רבקה', email: 'hello@patriotit.co.il' },
+  { name: 'טובי', email: 'office@patriotit.co.il' },
+  { name: 'שולמית', email: 'projects@patriotit.co.il' },
+  { name: 'נחמה', email: 'studio@patriotit.co.il' },
+];
+
+type EmailStatus = { state: 'idle' | 'loading' | 'success' | 'error'; message?: string };
+
 interface Props {
   open: boolean;
   onClose: () => void;
@@ -21,6 +31,9 @@ export default function SettingsModal({ open, onClose }: Props) {
   const [inviteStatus, setInviteStatus] = useState<'idle' | 'loading' | 'success' | 'error'>('idle');
   const [inviteError, setInviteError] = useState('');
 
+  const [emailDrafts, setEmailDrafts] = useState<Record<number, string>>({});
+  const [emailStatus, setEmailStatus] = useState<Record<number, EmailStatus>>({});
+
   useEffect(() => {
     if (!open) return;
     setStatuses([...settings.statuses]);
@@ -31,7 +44,52 @@ export default function SettingsModal({ open, onClose }: Props) {
     setInviteEmail('');
     setInviteStatus('idle');
     setInviteError('');
+    setEmailDrafts(Object.fromEntries(settings.workers.map(w => [w.id, w.email ?? ''])));
+    setEmailStatus({});
   }, [open, settings]);
+
+  function fillTeamEmails() {
+    setEmailDrafts(prev => {
+      const next = { ...prev };
+      for (const w of workers) {
+        const match = TEAM_EMAILS.find(t => w.name.includes(t.name));
+        if (match) next[w.id] = match.email;
+      }
+      return next;
+    });
+  }
+
+  async function handleUpdateEmail(worker: Worker) {
+    const email = (emailDrafts[worker.id] ?? '').trim();
+    if (!email || email === (worker.email ?? '')) return;
+    setEmailStatus(prev => ({ ...prev, [worker.id]: { state: 'loading' } }));
+    try {
+      const res = await fetch('/api/update-worker-email', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ workerId: worker.id, email }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        setEmailStatus(prev => ({ ...prev, [worker.id]: { state: 'error', message: json.error ?? 'שגיאה' } }));
+        return;
+      }
+      const saved = email.toLowerCase();
+      setWorkers(prev => prev.map(w => w.id === worker.id ? { ...w, email: saved } : w));
+      setEmailDrafts(prev => ({ ...prev, [worker.id]: saved }));
+      setEmailStatus(prev => ({
+        ...prev,
+        [worker.id]: {
+          state: 'success',
+          message: json.invited
+            ? 'נשלחה הזמנה למייל החדש להגדרת סיסמה'
+            : 'עודכן — מעכשיו נכנסים עם המייל החדש ואותה סיסמה',
+        },
+      }));
+    } catch {
+      setEmailStatus(prev => ({ ...prev, [worker.id]: { state: 'error', message: 'שגיאת רשת' } }));
+    }
+  }
 
   async function handleSave() {
     const namedWorkers = workers.filter(w => w.name.trim());
@@ -135,20 +193,50 @@ export default function SettingsModal({ open, onClose }: Props) {
         <div className="settings-section">
           <h3>עובדות</h3>
           <div className="tag-list">
-            {workers.map((worker, i) => (
-              <div key={worker.id ?? `new-${i}`} className="tag-row">
-                <input
-                  type="text"
-                  value={worker.name}
-                  onChange={e => updateName(setWorkers, i, e.target.value)}
-                />
-                {worker.email && (
-                  <span className="worker-email-label" dir="ltr">{worker.email}</span>
-                )}
-                <button className="btn-remove" onClick={() => handleRemoveWorker(worker, i)}>×</button>
-              </div>
-            ))}
+            {workers.map((worker, i) => {
+              const draft = emailDrafts[worker.id] ?? worker.email ?? '';
+              const changed = draft.trim() !== '' && draft.trim().toLowerCase() !== (worker.email ?? '').toLowerCase();
+              const status = emailStatus[worker.id];
+              return (
+                <div key={worker.id ?? `new-${i}`} className="worker-row">
+                  <div className="tag-row">
+                    <input
+                      type="text"
+                      value={worker.name}
+                      onChange={e => updateName(setWorkers, i, e.target.value)}
+                    />
+                    <input
+                      type="email"
+                      className="worker-email-input"
+                      placeholder="מייל כניסה"
+                      value={draft}
+                      onChange={e => setEmailDrafts(prev => ({ ...prev, [worker.id]: e.target.value }))}
+                      onKeyDown={e => e.key === 'Enter' && changed && handleUpdateEmail(worker)}
+                      dir="ltr"
+                    />
+                    {changed && (
+                      <button
+                        className="btn-update-email"
+                        onClick={() => handleUpdateEmail(worker)}
+                        disabled={status?.state === 'loading'}
+                      >
+                        {status?.state === 'loading' ? '...' : 'עדכון מייל'}
+                      </button>
+                    )}
+                    <button className="btn-remove" onClick={() => handleRemoveWorker(worker, i)}>×</button>
+                  </div>
+                  {status?.message && (
+                    <span className={status.state === 'error' ? 'invite-error' : 'invite-success'}>
+                      {worker.name}: {status.message}
+                    </span>
+                  )}
+                </div>
+              );
+            })}
           </div>
+          <button className="btn-add-item" onClick={fillTeamEmails}>
+            ✉️ מילוי מיילי הצוות החדשים (patriotit.co.il)
+          </button>
 
           <div className="invite-worker-form">
             <input

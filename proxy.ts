@@ -39,5 +39,6 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ['/((?!_next/static|_next/image|favicon.ico).*)'],
+  // api/keep-alive is called by the Vercel cron without a user session (it checks CRON_SECRET itself)
+  matcher: ['/((?!_next/static|_next/image|favicon.ico|api/keep-alive).*)'],
 };
